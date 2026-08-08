@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Skate Rush 🛹</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #87ceeb;
+    font-family: Arial, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+  #info {
+    position: fixed;
+    top: 15px;
+    left: 15px;
+    padding: 10px 14px;
+    background: rgba(0,0,0,.65);
+    color: white;
+    border-radius: 12px;
+    font-size: 18px;
+    z-index: 2;
+  }
+  #start {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(0,0,0,.35);
+    z-index: 3;
+  }
+  button {
+    border: 0;
+    border-radius: 16px;
+    padding: 18px 28px;
+    font-size: 24px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+
+<div id="info">Score : <span id="score">0</span> | 🪙 <span id="coins">0</span></div>
+
+<div id="start">
+  <button id="play">🛹 JOUER</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const scoreEl = document.getElementById("score");
+const coinsEl = document.getElementById("coins");
+const start = document.getElementById("start");
+
+let W, H;
+function resize() {
+  W = canvas.width = innerWidth;
+  H = canvas.height = innerHeight;
+}
+addEventListener("resize", resize);
+resize();
+
+const player = {
+  x: 0, y: 0, w: 70, h: 90,
+  vy: 0, onGround: true
+};
+
+let running = false;
+let score = 0;
+let coins = 0;
+let speed = 7;
+let obstacles = [];
+let coinList = [];
+let spawnTimer = 0;
+let coinTimer = 0;
+
+function reset() {
+  player.x = W * .2;
+  player.y = H - 170;
+  player.vy = 0;
+  player.onGround = true;
+  score = 0;
+  coins = 0;
+  speed = 7;
+  obstacles = [];
+  coinList = [];
+  spawnTimer = 50;
+  coinTimer = 30;
+  scoreEl.textContent = score;
+  coinsEl.textContent = coins;
+}
+
+function jump() {
+  if (running && player.onGround) {
+    player.vy = -16;
+    player.onGround = false;
+  }
+}
+
+addEventListener("keydown", e => {
+  if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+    e.preventDefault();
+    jump();
+  }
+});
+
+canvas.addEventListener("pointerdown", jump);
+
+document.getElementById("play").onclick = () => {
+  reset();
+  running = true;
+  start.style.display = "none";
+};
+
+function spawnObstacle() {
+  const types = ["cone", "box", "ramp"];
+  const type = types[Math.floor(Math.random() * types.length)];
+  obstacles.push({
+    x: W + 50,
+    y: H - 145,
+    w: type === "ramp" ? 100 : 55,
+    h: type === "ramp" ? 55 : 55,
+    type
+  });
+}
+
+function spawnCoin() {
+  coinList.push({
+    x: W + 30,
+    y: H - (190 + Math.random() * 120),
+    r: 13
+  });
+}
+
+function rectHit(a, b) {
+  return a.x < b.x + b.w &&
+         a.x + a.w > b.x &&
+         a.y < b.y + b.h &&
+         a.y + a.h > b.y;
+}
+
+function coinHit(c) {
+  const px = player.x + player.w/2;
+  const py = player.y + player.h/2;
+  return Math.hypot(px-c.x, py-c.y) < c.r + 30;
+}
+
+function gameOver() {
+  running = false;
+  start.style.display = "grid";
+  document.querySelector("#play").textContent =
+    "💥 GAME OVER — REJOUER";
+}
+
+function update() {
+  if (!running) return;
+
+  player.vy += .75;
+  player.y += player.vy;
+
+  const ground = H - 170;
+  if (player.y >= ground) {
+    player.y = ground;
+    player.vy = 0;
+    player.onGround = true;
+  }
+
+  speed += .0015;
+  score += 1;
+  scoreEl.textContent = Math.floor(score);
+
+  spawnTimer--;
+  if (spawnTimer <= 0) {
+    spawnObstacle();
+    spawnTimer = Math.max(45, 100 - speed * 3 + Math.random() * 45);
+  }
+
+  coinTimer--;
+  if (coinTimer <= 0) {
+    spawnCoin();
+    coinTimer = 35 + Math.random() * 55;
+  }
+
+  obstacles.forEach(o => o.x -= speed);
+  coinList.forEach(c => c.x -= speed);
+
+  obstacles = obstacles.filter(o => o.x > -150);
+  coinList = coinList.filter(c => c.x > -50);
+
+  for (const o of obstacles) {
+    if (rectHit(
+      {x:player.x+8,y:player.y+15,w:player.w-16,h:player.h-20},
+      o
+    )) {
+      gameOver();
+      return;
+    }
+  }
+
+  for (let i = coinList.length - 1; i >= 0; i--) {
+    if (coinHit(coinList[i])) {
+      coins++;
+      coinsEl.textContent = coins;
+      score += 100;
+      coinList.splice(i,1);
+    }
+  }
+}
+
+function drawBackground() {
+  const sky = ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,"#65c7ff");
+  sky.addColorStop(1,"#d8f4ff");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0,0,W,H);
+
+  // Soleil
+  ctx.fillStyle = "#ffe66d";
+  ctx.beginPath();
+  ctx.arc(W-120,100,55,0,Math.PI*2);
+  ctx.fill();
+
+  // Nuages
+  ctx.fillStyle = "rgba(255,255,255,.8)";
+  for (let i=0;i<5;i++) {
+    const x = (i*260 + 80) % (W+200);
+    const y = 90 + (i%2)*70;
+    ctx.beginPath();
+    ctx.arc(x,y,28,0,Math.PI*2);
+    ctx.arc(x+30,y-15,35,0,Math.PI*2);
+    ctx.arc(x+65,y,27,0,Math.PI*2);
+    ctx.fill();
+  }
+
+  // Immeubles
+  for (let x=0; x<W; x+=95) {
+    const h = 90 + ((x*7)%130);
+    ctx.fillStyle = "#7185a5";
+    ctx.fillRect(x,H-170-h,75,h);
+    ctx.fillStyle = "#f6d365";
+    for(let wy=H-150-h; wy<H-185; wy+=30)
+      for(let wx=x+12; wx<x+65; wx+=25)
+        ctx.fillRect(wx,wy,10,14);
+  }
+
+  // Route
+  ctx.fillStyle = "#3c414b";
+  ctx.fillRect(0,H-170,W,170);
+
+  ctx.fillStyle = "#eee";
+  for(let x=0;x<W;x+=100) {
+    ctx.fillRect(x,H-90,55,8);
+  }
+
+  // Trottoir
+  ctx.fillStyle = "#aeb5bd";
+  ctx.fillRect(0,H-175,W,8);
+}
+
+function drawPlayer() {
+  const x = player.x;
+  const y = player.y;
+
+  ctx.save();
+
+  // Ombre
+  ctx.fillStyle = "rgba(0,0,0,.2)";
+  ctx.beginPath();
+  ctx.ellipse(x+35,H-155,48,8,0,0,Math.PI*2);
+  ctx.fill();
+
+  // Skate
+  ctx.strokeStyle = "#111";
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(x+5,y+78);
+  ctx.quadraticCurveTo(x+35,y+88,x+68,y+78);
+  ctx.stroke();
+
+  ctx.fillStyle = "#222";
+  ctx.beginPath(); ctx.arc(x+15,y+83,8,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+58,y+83,8,0,Math.PI*2); ctx.fill();
+
+  // Jambes
+  ctx.strokeStyle = "#222";
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(x+31,y+55);
+  ctx.lineTo(x+24,y+76);
+  ctx.moveTo(x+42,y+55);
+  ctx.lineTo(x+52,y+76);
+  ctx.stroke();
+
+  // Corps
+  ctx.fillStyle = "#7c3aed";
+  ctx.fillRect(x+22,y+25,30,38);
+
+  // Tête
+  ctx.fillStyle = "#f2b27b";
+  ctx.beginPath();
+  ctx.arc(x+37,y+15,18,0,Math.PI*2);
+  ctx.fill();
+
+  // Casque
+  ctx.fillStyle = "#111827";
+  ctx.beginPath();
+  ctx.arc(x+37,y+8,19,Math.PI,Math.PI*2);
+  ctx.fill();
+
+  // Bras
+  ctx.strokeStyle = "#f2b27b";
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(x+23,y+32);
+  ctx.lineTo(x+8,y+48);
+  ctx.moveTo(x+51,y+32);
+  ctx.lineTo(x+65,y+45);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawObstacle(o) {
+  if(o.type === "cone") {
+    ctx.fillStyle = "#ff6b00";
+    ctx.beginPath();
+    ctx.moveTo(o.x,o.y+o.h);
+    ctx.lineTo(o.x+o.w/2,o.y);
+    ctx.lineTo(o.x+o.w,o.y+o.h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(o.x+12,o.y+30,o.w-24,8);
+  } else if(o.type === "ramp") {
+    ctx.fillStyle = "#2563eb";
+    ctx.beginPath();
+    ctx.moveTo(o.x,o.y+o.h);
+    ctx.lineTo(o.x+o.w,o.y);
+    ctx.lineTo(o.x+o.w,o.y+o.h);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(o.x,o.y,o.w,o.h);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(o.x+8,o.y+8,o.w-16,8);
+  }
+}
+
+function drawCoin(c) {
+  ctx.fillStyle = "#ffd43b";
+  ctx.beginPath();
+  ctx.arc(c.x,c.y,c.r,0,Math.PI*2);
+  ctx.fill();
+  ctx.strokeStyle = "#f59e0b";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+}
+
+function draw() {
+  drawBackground();
+
+  coinList.forEach(drawCoin);
+  obstacles.forEach(drawObstacle);
+  drawPlayer();
+
+  if (!running) {
+    ctx.fillStyle = "rgba(0,0,0,.18)";
+    ctx.fillRect(0,0,W,H);
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+reset();
+loop();
+</script>
+</body>
+</html>
